@@ -781,10 +781,10 @@ function equipeCanonica(nome){
 function parseWhatsAll(txt){
   const blocos=[]; let cur=null;
   const novo=()=>{ cur={r:{voluntarios:[]}, avisos:[], totalTexto:null, achou:0, sec:"aud", cultoTxt:"", audTotal:null, audLinha:null, tp:null, volTexto:null, cdcNum:null, esperaGeral:false, obs:[], vazios:{}}; blocos.push(cur); };
-  const num = s => { const m=String(s).match(/(\d{1,3}(?:\.\d{3})+|\d+)/); return m? parseInt(m[1].replace(/\./g,""),10) : null; };
+  const num = s => { const m=String(s).match(/(\d{1,3}(?:[.,]\d{3})+|\d+)/); return m? parseInt(m[1].replace(/[.,]/g,""),10) : null; };   // aceita 1.155 e 1,155
   const depois = l => { const i=l.search(/[:=]/); return i<0 ? null : l.slice(i+1); };      // texto depois do ":" ou "="
   const valor = l => { const d=depois(l); if(d==null) return null; const n=num(d); return n!=null ? n : (/^\s*$/.test(d) ? 0 : null); };
-  const ultimo = l => { const m=l.match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:pessoas?)?\s*$/); return m? parseInt(m[1].replace(/\./g,""),10) : null; };
+  const ultimo = l => { const m=l.match(/(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:pessoas?)?\s*$/); return m? parseInt(m[1].replace(/[.,]/g,""),10) : null; };
   const lerData = (raw)=>{ const m=raw.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/); if(!m) return null;
     const now=new Date(); let y=m[3]?parseInt(m[3],10):now.getFullYear(); if(y<100) y+=2000;
     let dt=new Date(y,parseInt(m[2],10)-1,parseInt(m[1],10)); if(!m[3] && dt>now) dt.setFullYear(y-1); return isoDate(dt); };
