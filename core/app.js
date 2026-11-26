@@ -119,7 +119,14 @@ document.body.insertAdjacentHTML("afterbegin", `<header class="band">
         <div class="head"><div><h2>Voluntários por equipe</h2><div class="sub" id="vol-sub">Média por culto no período</div></div></div>
         <div class="bars" id="ch-vol"></div>
       </div>
-        <div class="card" id="ia-card">
+    </div>
+
+    <div class="card">
+      <div class="head"><div><h2>Comparativo entre cultos</h2><div class="sub" id="cmp-sub">Médias por culto no período; visitantes e decisões somados</div></div></div>
+      <div class="tbl-wrap"><table id="tb-cmp"></table></div>
+    </div>
+
+    <div class="card" id="ia-card">
       <div class="head"><div><h2>Pergunte à IA</h2><div class="sub">Escreva ou grave sua pergunta sobre os cultos desta unidade. A IA pode errar: confira números importantes.</div></div></div>
       <form id="ia-form" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
         <input id="ia-q" maxlength="500" placeholder="Ex.: média de público por culto em novembro, em tabela" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)">
