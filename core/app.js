@@ -119,19 +119,19 @@ document.body.insertAdjacentHTML("afterbegin", `<header class="band">
         <div class="head"><div><h2>Voluntários por equipe</h2><div class="sub" id="vol-sub">Média por culto no período</div></div></div>
         <div class="bars" id="ch-vol"></div>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="head"><div><h2>Comparativo entre cultos</h2><div class="sub" id="cmp-sub">Médias por culto no período; visitantes e decisões somados</div></div></div>
-      <div class="tbl-wrap"><table id="tb-cmp"></table></div>
-    </div>
-    <div class="card">
-      <div class="head"><div><h2>Pergunte à IA</h2><div class="sub">Perguntas sobre os cultos lançados nesta unidade. A IA pode errar: confira números importantes.</div></div></div>
+        <div class="card" id="ia-card">
+      <div class="head"><div><h2>Pergunte à IA</h2><div class="sub">Escreva ou grave sua pergunta sobre os cultos desta unidade. A IA pode errar: confira números importantes.</div></div></div>
       <form id="ia-form" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-        <input id="ia-q" maxlength="500" placeholder="Ex.: qual culto teve a maior média em novembro?" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)">
+        <input id="ia-q" maxlength="500" placeholder="Ex.: média de público por culto em novembro, em tabela" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)">
+        <button class="btn ghost" id="ia-mic" type="button" title="Gravar pergunta em áudio">🎤 Gravar</button>
         <button class="btn" id="ia-b" type="submit">Perguntar</button>
       </form>
       <div id="ia-out" style="white-space:pre-wrap;margin-top:12px;line-height:1.5"></div>
+      <div class="tbl-wrap" id="ia-tab" style="margin-top:10px"></div>
+      <div id="ia-acoes" style="display:none;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn ghost small" id="ia-xls" type="button">Baixar Excel</button>
+        <button class="btn ghost small" id="ia-pdf" type="button">Salvar PDF</button>
+      </div>
     </div>
   </section>
 
@@ -1213,16 +1213,78 @@ document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register(U.sw||"sw.js").catch(()=>{}); }); }
    
 /* ---------- Pergunte à IA ---------- */
-$("ia-form").addEventListener("submit", async e=>{
+let iaUlt=null, iaRec=null, iaPartes=[], iaTimer=null;
+function iaMostra(d){
+  iaUlt=d;
+  const p=d.pergunta?`Pergunta: ${d.pergunta}\n\n`:"";
+  $("ia-out").textContent=p+(d.resposta||"")+(d.restantes!=null?`\n\n(${d.restantes} perguntas restantes hoje)`:"");
+  const t=d.tabela;
+  $("ia-tab").innerHTML = t ? `${t.titulo?`<div style="font-weight:700;margin:6px 0">${esc(t.titulo)}</div>`:""}<table><thead><tr>${t.colunas.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.linhas.map(l=>`<tr>${(Array.isArray(l)?l:[l]).map(v=>`<td>${esc(typeof v==="number"?fmt(v):v)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
+  $("ia-acoes").style.display = d.resposta||t ? "flex" : "none";
+}
+async function iaEnvia(body){
+  const out=$("ia-out"), bt=$("ia-b");
+  bt.disabled=true; $("ia-mic").disabled=true; $("ia-tab").innerHTML=""; $("ia-acoes").style.display="none"; out.textContent="Pensando…";
+  try{
+    const {data,error}=await sb.functions.invoke("perguntar",{body:{...body, unidade:U.nomeCompleto, cultos:Object.fromEntries(CULTOS.map(c=>[c.id,c.full||c.label]))}});
+    if(error){ let m="Não foi possível responder agora."; try{ const j=await error.context.json(); if(j.erro) m=j.erro; }catch(_){} throw new Error(m); }
+    iaMostra(data);
+  }catch(err){ out.textContent=err.message; }
+  bt.disabled=false; $("ia-mic").disabled=false;
+}
+$("ia-form").addEventListener("submit", e=>{
   e.preventDefault();
   const q=$("ia-q").value.trim(); if(!q) return;
-  const out=$("ia-out"), bt=$("ia-b");
-  bt.disabled=true; out.textContent="Pensando…";
+  iaEnvia({pergunta:q});
+});
+// Áudio: grava pelo navegador, converte para WAV 16 kHz (aceito pelo Gemini em qualquer celular) e envia
+async function iaWav(blob){
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const buf=await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close&&ctx.close();
+  const sr=16000, off=new OfflineAudioContext(1, Math.ceil(buf.duration*sr), sr);
+  const src=off.createBufferSource(); src.buffer=buf; src.connect(off.destination); src.start();
+  const pcm=(await off.startRendering()).getChannelData(0);
+  const dv=new DataView(new ArrayBuffer(44+pcm.length*2)), w=(o,t)=>{for(let i=0;i<t.length;i++)dv.setUint8(o+i,t.charCodeAt(i));};
+  w(0,"RIFF"); dv.setUint32(4,36+pcm.length*2,true); w(8,"WAVE"); w(12,"fmt "); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+  dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true); w(36,"data"); dv.setUint32(40,pcm.length*2,true);
+  for(let i=0;i<pcm.length;i++){ const v=Math.max(-1,Math.min(1,pcm[i])); dv.setInt16(44+i*2, v<0?v*0x8000:v*0x7fff, true); }
+  const bytes=new Uint8Array(dv.buffer); let bin=""; for(let i=0;i<bytes.length;i+=0x8000) bin+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000));
+  return btoa(bin);
+}
+$("ia-mic").addEventListener("click", async ()=>{
+  const mic=$("ia-mic");
+  if(iaRec){ iaRec.stop(); return; }
+  if(!navigator.mediaDevices||!window.MediaRecorder){ $("ia-out").textContent="Este navegador não permite gravar áudio. Digite a pergunta."; return; }
   try{
-    const {data,error}=await sb.functions.invoke("perguntar",{body:{pergunta:q, unidade:U.nomeCompleto, cultos:Object.fromEntries(CULTOS.map(c=>[c.id,c.full||c.label]))}});
-    if(error){ let m="Não foi possível responder agora."; try{ const j=await error.context.json(); if(j.erro) m=j.erro; }catch(_){} throw new Error(m); }
-    out.textContent=data.resposta+(data.restantes!=null?`\n\n(${data.restantes} perguntas restantes hoje)`:"");
-  }catch(err){ out.textContent=err.message; }
-  bt.disabled=false;
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    iaPartes=[]; iaRec=new MediaRecorder(stream);
+    iaRec.ondataavailable=e=>{ if(e.data.size) iaPartes.push(e.data); };
+    iaRec.onstop=async ()=>{
+      clearTimeout(iaTimer); stream.getTracks().forEach(t=>t.stop());
+      const blob=new Blob(iaPartes,{type:iaRec.mimeType}); iaRec=null; mic.textContent="🎤 Gravar";
+      try{ $("ia-out").textContent="Preparando o áudio…"; iaEnvia({audio:await iaWav(blob)}); }
+      catch(_){ $("ia-out").textContent="Não consegui ler o áudio. Tente de novo ou digite a pergunta."; }
+    };
+    iaRec.start(); mic.textContent="⏹ Parar"; $("ia-out").textContent="Gravando… fale sua pergunta e toque em Parar (máximo 1 minuto).";
+    iaTimer=setTimeout(()=>{ if(iaRec) iaRec.stop(); }, 60000);
+  }catch(_){ $("ia-out").textContent="Não foi possível usar o microfone. Verifique a permissão do navegador."; }
+});
+// Excel: CSV com ; e acentos corretos, abre direto no Excel
+$("ia-xls").addEventListener("click", ()=>{
+  if(!iaUlt) return; const t=iaUlt.tabela;
+  const cel=v=>{ v=v==null?"":String(v); return /[;"\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; };
+  const linhas = t ? [t.colunas, ...t.linhas.map(l=>Array.isArray(l)?l:[l])] : [["Pergunta",iaUlt.pergunta||""],["Resposta",iaUlt.resposta||""]];
+  const csv="\ufeff"+linhas.map(l=>l.map(cel).join(";")).join("\r\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  a.download=`IA ${U.nome} ${new Date().toLocaleDateString("pt-BR").replace(/\//g,"-")}.csv`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+});
+// PDF: abre a resposta formatada e chama Imprimir (escolher "Salvar como PDF")
+$("ia-pdf").addEventListener("click", ()=>{
+  if(!iaUlt) return; const w=window.open("","_blank"); if(!w){ $("ia-out").textContent+="\n\nPermita pop-ups para salvar o PDF."; return; }
+  w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(U.nomeCompleto)} – Pergunte à IA</title><style>body{font-family:system-ui,Arial,sans-serif;margin:32px;color:#111}h1{font-size:18px;margin:0}small{color:#666}p{white-space:pre-wrap;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f2f2f2}footer{margin-top:24px;font-size:11px;color:#666}</style></head><body>
+<h1>${esc(U.nomeCompleto)} · Presença de culto</h1><small>Gerado em ${new Date().toLocaleString("pt-BR")}</small>
+${iaUlt.pergunta?`<p><b>Pergunta:</b> ${esc(iaUlt.pergunta)}</p>`:""}${iaUlt.resposta?`<p>${esc(iaUlt.resposta)}</p>`:""}${$("ia-tab").innerHTML}
+<footer>Resposta gerada por IA a partir dos cultos lançados. Confira os números no painel antes de usar como relatório oficial.</footer></body></html>`);
+  w.document.close(); w.focus(); setTimeout(()=>w.print(), 400);
 });
 })();
