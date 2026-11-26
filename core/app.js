@@ -125,6 +125,14 @@ document.body.insertAdjacentHTML("afterbegin", `<header class="band">
       <div class="head"><div><h2>Comparativo entre cultos</h2><div class="sub" id="cmp-sub">Médias por culto no período; visitantes e decisões somados</div></div></div>
       <div class="tbl-wrap"><table id="tb-cmp"></table></div>
     </div>
+    <div class="card">
+      <div class="head"><div><h2>Pergunte à IA</h2><div class="sub">Perguntas sobre os cultos lançados nesta unidade. A IA pode errar: confira números importantes.</div></div></div>
+      <form id="ia-form" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <input id="ia-q" maxlength="500" placeholder="Ex.: qual culto teve a maior média em novembro?" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)">
+        <button class="btn" id="ia-b" type="submit">Perguntar</button>
+      </form>
+      <div id="ia-out" style="white-space:pre-wrap;margin-top:12px;line-height:1.5"></div>
+    </div>
   </section>
 
   <!-- LANÇAR -->
@@ -1203,4 +1211,18 @@ carregar();
 setInterval(()=>{ if(document.visibilityState==="visible") carregar(); }, 60000);
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") carregar(); });
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register(U.sw||"sw.js").catch(()=>{}); }); }
+   
+/* ---------- Pergunte à IA ---------- */
+$("ia-form").addEventListener("submit", async e=>{
+  e.preventDefault();
+  const q=$("ia-q").value.trim(); if(!q) return;
+  const out=$("ia-out"), bt=$("ia-b");
+  bt.disabled=true; out.textContent="Pensando…";
+  try{
+    const {data,error}=await sb.functions.invoke("perguntar",{body:{pergunta:q, unidade:U.nomeCompleto, cultos:Object.fromEntries(CULTOS.map(c=>[c.id,c.full||c.label]))}});
+    if(error){ let m="Não foi possível responder agora."; try{ const j=await error.context.json(); if(j.erro) m=j.erro; }catch(_){} throw new Error(m); }
+    out.textContent=data.resposta+(data.restantes!=null?`\n\n(${data.restantes} perguntas restantes hoje)`:"");
+  }catch(err){ out.textContent=err.message; }
+  bt.disabled=false;
+});
 })();
