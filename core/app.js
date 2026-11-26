@@ -133,6 +133,12 @@ document.body.insertAdjacentHTML("afterbegin", `<header class="band">
         <button class="btn ghost" id="ia-mic" type="button" title="Gravar pergunta em áudio">🎤 Gravar</button>
         <button class="btn" id="ia-b" type="submit">Perguntar</button>
       </form>
+      <div id="ia-grav" style="display:none;align-items:center;gap:10px;margin-top:12px">
+        <span style="width:10px;height:10px;border-radius:50%;background:#d93025;flex:none" title="Gravando"></span>
+        <canvas id="ia-onda" width="600" height="48" style="flex:1;min-width:0;height:48px;border:1px solid var(--line);border-radius:8px;background:var(--card)"></canvas>
+        <span id="ia-tempo" class="num" style="min-width:38px;text-align:right">0:00</span>
+        <button class="btn ghost small" id="ia-cancel" type="button">Cancelar</button>
+      </div>
       <div id="ia-out" style="white-space:pre-wrap;margin-top:12px;line-height:1.5"></div>
       <div class="tbl-wrap" id="ia-tab" style="margin-top:10px"></div>
       <div id="ia-acoes" style="display:none;gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -1258,24 +1264,56 @@ async function iaWav(blob){
   const bytes=new Uint8Array(dv.buffer); let bin=""; for(let i=0;i<bytes.length;i+=0x8000) bin+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000));
   return btoa(bin);
 }
+// Gravação com ondas sonoras, tempo e botão Cancelar
+let iaCancelou=false, iaCtx=null, iaAnim=0, iaIni=0;
+function iaFimGravacao(){
+  cancelAnimationFrame(iaAnim); clearTimeout(iaTimer);
+  if(iaCtx){ try{ iaCtx.close(); }catch(_){} iaCtx=null; }
+  $("ia-grav").style.display="none"; $("ia-mic").textContent="🎤 Gravar"; $("ia-b").disabled=false; $("ia-q").disabled=false;
+}
+function iaOndas(stream){
+  iaCtx=new (window.AudioContext||window.webkitAudioContext)();
+  const an=iaCtx.createAnalyser(); an.fftSize=1024; iaCtx.createMediaStreamSource(stream).connect(an);
+  const dados=new Uint8Array(an.fftSize), cv=$("ia-onda"), g=cv.getContext("2d");
+  const cor=getComputedStyle(document.documentElement).getPropertyValue("--ink").trim()||"#111";
+  const desenha=()=>{
+    an.getByteTimeDomainData(dados);
+    const W=cv.width, H=cv.height, n=48, larg=W/n; g.clearRect(0,0,W,H); g.fillStyle=cor;
+    for(let i=0;i<n;i++){
+      let pico=0; const ini=Math.floor(i*dados.length/n), fim=Math.floor((i+1)*dados.length/n);
+      for(let j=ini;j<fim;j++) pico=Math.max(pico, Math.abs(dados[j]-128));
+      const h=Math.max(3, Math.min(H-6, (pico/128)*H*2.2));
+      g.fillRect(i*larg+larg*0.2, (H-h)/2, larg*0.6, h);
+    }
+    const seg=Math.floor((Date.now()-iaIni)/1000); $("ia-tempo").textContent=Math.floor(seg/60)+":"+String(seg%60).padStart(2,"0");
+    iaAnim=requestAnimationFrame(desenha);
+  };
+  desenha();
+}
 $("ia-mic").addEventListener("click", async ()=>{
   const mic=$("ia-mic");
-  if(iaRec){ iaRec.stop(); return; }
+  if(iaRec){ iaCancelou=false; iaRec.stop(); return; }
   if(!navigator.mediaDevices||!window.MediaRecorder){ $("ia-out").textContent="Este navegador não permite gravar áudio. Digite a pergunta."; return; }
   try{
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    iaPartes=[]; iaRec=new MediaRecorder(stream);
+    iaPartes=[]; iaCancelou=false; iaRec=new MediaRecorder(stream);
     iaRec.ondataavailable=e=>{ if(e.data.size) iaPartes.push(e.data); };
     iaRec.onstop=async ()=>{
-      clearTimeout(iaTimer); stream.getTracks().forEach(t=>t.stop());
-      const blob=new Blob(iaPartes,{type:iaRec.mimeType}); iaRec=null; mic.textContent="🎤 Gravar";
+      stream.getTracks().forEach(t=>t.stop()); iaFimGravacao();
+      const blob=new Blob(iaPartes,{type:iaRec.mimeType}); iaRec=null;
+      if(iaCancelou){ $("ia-out").textContent="Gravação cancelada."; return; }
       try{ $("ia-out").textContent="Preparando o áudio…"; iaEnvia({audio:await iaWav(blob)}); }
       catch(_){ $("ia-out").textContent="Não consegui ler o áudio. Tente de novo ou digite a pergunta."; }
     };
-    iaRec.start(); mic.textContent="⏹ Parar"; $("ia-out").textContent="Gravando… fale sua pergunta e toque em Parar (máximo 1 minuto).";
-    iaTimer=setTimeout(()=>{ if(iaRec) iaRec.stop(); }, 60000);
-  }catch(_){ $("ia-out").textContent="Não foi possível usar o microfone. Verifique a permissão do navegador."; }
+    iaRec.start(); iaIni=Date.now();
+    mic.textContent="⏹ Parar e enviar"; $("ia-b").disabled=true; $("ia-q").disabled=true;
+    $("ia-tab").innerHTML=""; $("ia-acoes").style.display="none";
+    $("ia-out").textContent="Gravando… fale sua pergunta (máximo 1 minuto).";
+    $("ia-grav").style.display="flex"; iaOndas(stream);
+    iaTimer=setTimeout(()=>{ if(iaRec){ iaCancelou=false; iaRec.stop(); } }, 60000);
+  }catch(_){ iaFimGravacao(); $("ia-out").textContent="Não foi possível usar o microfone. Verifique a permissão do navegador."; }
 });
+$("ia-cancel").addEventListener("click", ()=>{ if(iaRec){ iaCancelou=true; iaRec.stop(); } });
 // Excel: CSV com ; e acentos corretos, abre direto no Excel
 $("ia-xls").addEventListener("click", ()=>{
   if(!iaUlt) return; const t=iaUlt.tabela;
